@@ -1,0 +1,11 @@
+{
+  "name": "fpro-android-checks",
+  "private": true,
+  "version": "2.18.48",
+  "description": "Development-only checks; never packaged in the Android APK",
+  "scripts": {
+    "test": "FACEBOOST_SOURCE=$PWD JSDOM_PATH=$PWD/node_modules/jsdom node --test tests/*.test.cjs",
+    "audit:memory": "JSDOM_PATH=$PWD/node_modules/jsdom node --expose-gc tools/memory-audit.cjs ."
+  },
+  "devDependencies": { "jsdom": "26.1.0" }
+}

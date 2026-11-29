@@ -1,0 +1,4 @@
+<resources>
+    <string name="fpro_home_swipe_block_title">منع فتح إنشاء قصة بالسحب في الرئيسية</string>
+    <string name="fpro_home_swipe_block_desc">يمنع سحبة الصفحة في الرئيسية فقط، ولا يغيّر عزل شريط التقدّم.</string>
+</resources>

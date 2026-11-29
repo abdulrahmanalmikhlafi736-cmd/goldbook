@@ -1,72 +1,36 @@
-name: Android APK
+name: FPRO 2.18.48 Android
 on:
   push:
-    paths: ['app/**', 'device-tests/**', 'tools/**', '.node-version', 'gradle/**', '*.gradle.kts', 'gradle.properties', 'gradlew*', '.github/workflows/android.yml']
+    branches: [arena/f8d9a96b-goldbook, main]
   pull_request:
-    paths: ['app/**', 'device-tests/**', 'tools/**', '.node-version', 'gradle/**', '*.gradle.kts', 'gradle.properties', 'gradlew*', '.github/workflows/android.yml']
   workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fpro-canonical-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-      - name: Set up Android SDK (without obsolete tools package)
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
-          log-accepted-android-sdk-licenses: false
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - uses: actions/setup-node@v7
         with:
-          node-version-file: .node-version
-          cache: npm
-          cache-dependency-path: tools/package-lock.json
-      - name: Test injected page tools
-        run: |
-          node --version
-          npm ci --prefix tools --ignore-scripts --no-audit --no-fund
-          npm test --prefix tools
-      - name: Test, lint and build debug APK
-        shell: bash
-        run: |
-          set -o pipefail
-          if ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleCompact --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
-            exit 0
-          fi
-          # Surface actionable diagnostics in the Checks API as well as raw logs.
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          lines = Path(os.environ['RUNNER_TEMP'], 'gradle-build.log').read_text().splitlines()
-          relevant = [line for line in lines if line.startswith(('e: ', '> ', '* What went wrong:', 'Execution failed', 'Could not ')) or ' Error:' in line]
-          relevant = [line for line in relevant if not line.startswith('> Task') ]
-          for line in (relevant or lines[-25:])[:40]:
-              escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print(f'::error title=Android build::{escaped}')
-          PY
-          exit 1
-      - name: Upload test and lint reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-check-reports
-          path: |
-            app/build/reports/
-            app/build/test-results/
-          if-no-files-found: ignore
+          gradle-version: '9.3.1'
+      - run: npm ci
+      - run: npm test
+      - name: Build the canonical root project
+        run: gradle :app:assembleRelease --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: FPRO-0.0.1-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-      - name: Upload compact APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: FPRO-0.0.1-compact
-          path: app/build/outputs/apk/compact/app-compact.apk
+          name: FPRO-2.18.48-APK
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

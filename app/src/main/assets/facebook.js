@@ -7,214 +7,52 @@
  function legacyConfig(raw){if(raw.siteEngine!=='upstream')return raw;return {...raw,color:'طبيعي',referenceEngine:false,ads:false,suggested:false,reels:false,stories:false,homeStories:false,people:false,groups:false,appBanner:false,amoled:false,dark:raw.dark&&!raw.amoled,sticky:false,experimentalColorVars:false};}
  let cfg = legacyConfig(initial), pending = null, hidingPass = null, observingDocument = false;
  const style = document.createElement('style'); style.id = 'fpro-style'; const nonce=document.querySelector('style[nonce],script[nonce]'); if(nonce)style.nonce=nonce.nonce;
- // Keep Android WebView's real selection handles/action mode: no synthetic
- // copy popup, clipboard bridge or touch/scroll interception.
- const selectionStyle=document.createElement('style');selectionStyle.id='fpro-selection-style';
- if(nonce)selectionStyle.nonce=nonce.nonce;
- // Prepare only the touched reading block, not the whole feed. Some Meta
- // layouts wrap comments/posts in role=button and set inline !important rules.
- const selectionOverrides=new Map();
- let selectionTargetInfo={prepared:false,buttonWrapper:false,inlineBlocked:false};
- function restoreSelectionOverrides(){
-  selectionOverrides.forEach((entry,el)=>{
-   for(const key of ['user-select','-webkit-user-select']){
-    const old=entry[key];
-    if(el.style.getPropertyValue(key)==='text'&&el.style.getPropertyPriority(key)==='important'){
-     if(old.value)el.style.setProperty(key,old.value,old.priority);else el.style.removeProperty(key);
-    }
-   }
-   if(!entry.marked)el.removeAttribute('data-fpro-selectable-text');
-   ownedStyles.set(el,el.getAttribute('style'));
-  });selectionOverrides.clear();
+// ═══════ تحديد النص — كود منقول من مشاريع جيت هاب المفتوحة، حرفياً ═══════
+// المصدر 1: rignaneseleo/SlimSocial-for-Facebook (569 نجمة)
+//   lib/utils/css.dart → selectableContentCss
+//   «أعد نص المنشور للقارئ: قابلاً للتحديد فهو قابلاً للنسخ»
+// المصدر 2: ofirc73/AstryxBook — scripts.js (makeSelectable على .native-text)
+// كلا المشروعين يغلّف فيسبوك في WebView تماماً مثلنا، وكلاهما توصّل لنفس
+// الاكتشاف المقاس على الجهاز: تخطيط اللمس عند فيسبوك يعلن user-select:none
+// على كامل الخلاصة، والأهم أنه يضع pointer-events:none على .native-text —
+// فالضغط المطول لا يصل إلى النص أصلاً ولهذا كان user-select:text وحده
+// لا يُظهر شيئاً في محاولاتنا السابقة. نقل حرفي بقواعدهم وترتيبهم:
+//   1) نص المنشور .native-text (+أبناؤه) قابل للتحديد — المحاورة الأصلية،
+//      ونسخة AstryxBook غير المحدودة بناقل تضمن العمل في كل تنويعات التخطيط.
+//   2) قتل أزرار المنشور [role=button] بعده (تعادل الأولوية → المتأخر يفوز،
+//      كما يوثّق SlimSocial) حتى لا تفتح قائمة التحديد فوق منتقي التفاعلات.
+//   3) إعادة وصول اللمس فعلياً: pointer-events:auto على النص وصور المنشور.
+//   4) حماية التعليقات (طلب المالك الدائم): قائمة مناطق التعليقات المثبتة
+//      تعيد أي نص داخلها إلى المنع حتى لو تطابقت مع قواعد التمكين أعلاه.
+//   5) حقول الكتابة قابلة للتحرير دائماً.
+// لا منع شامل ولا قواعد اختراعية: فيسبوك يحكم صفحته بنفسه، ونحن فقط
+// نفتح نص المنشور للتحديد الأصلي من كروميوم (المقابض وقائمة النسخ).
+const SEL_POST_TEXT='div[data-tracking-duration-id] .native-text,div[data-tracking-duration-id] .native-text *,.native-text,.native-text *';
+const SEL_POST_BTNS='div[data-tracking-duration-id] [role="button"],div[data-tracking-duration-id] [role="button"] *';
+const SEL_POST_MEDIA='div[data-tracking-duration-id] .native-text,div[data-tracking-duration-id] .native-text *,div[data-tracking-duration-id] img';
+const SEL_COMMENT='[data-sigil^="comment"],[data-mcomponent="Comment"],[data-mcomponent="CommentBody"],[data-testid^="UFI2Comment/"],[data-testid^="comment-"],[data-testid^="comment_"],[data-testid="comment"],[data-testid="comment_body"],[data-testid="UFI2Comment/body"],[role="comment"],[data-commentid],[data-comment-id],.comment,.comment-body,.comment_body,.UFIComment,.UFICommentBody,.UFI2Comment,[aria-label^="Comment by" i],[aria-label^="Reply by" i],[aria-label^="Comments"],[aria-label^="تعليق"],[aria-label^="التعليق"]';
+const SEL_INPUT='input,textarea,[contenteditable]:not([contenteditable="false"])';
+const SEL_ON='body :is('+SEL_POST_TEXT+'){user-select:text!important;-webkit-user-select:text!important;}'
+ +'body :is('+SEL_POST_BTNS+'){user-select:none!important;-webkit-user-select:none!important;}'
+ +'body :is('+SEL_POST_MEDIA+'){pointer-events:auto!important;}'
+ +'body :is('+SEL_COMMENT+'),body :is('+SEL_COMMENT+') *,body :is('+SEL_COMMENT+') .native-text,body :is('+SEL_COMMENT+') .native-text *{user-select:none!important;-webkit-user-select:none!important;}'
+ +'body :is('+SEL_INPUT+'),body :is('+SEL_INPUT+') *{user-select:auto!important;-webkit-user-select:auto!important;}';
+const SEL_OFF='*:not(input):not(textarea):not([contenteditable]){user-select:none!important;-webkit-user-select:none!important;}';
+function updateTextSelection(){
+ const want=(cfg.textSelection!==false)?SEL_ON:SEL_OFF;
+ let el=document.getElementById('fpro-sel-style');
+ if(!el){
+  el=document.createElement('style');el.id='fpro-sel-style';
+  const n=document.querySelector('style[nonce],script[nonce]');if(n&&n.nonce)el.nonce=n.nonce;
+  (document.head||document.documentElement).appendChild(el);
  }
- function readingTarget(target){
-  const el=target&&target.nodeType===1?target:target&&target.parentElement;
-  if(!el||selectionActionTarget(el)||el.closest('button,input,textarea,select,[contenteditable]:not([contenteditable="false"]),.fpro-video-tools,header,nav,[role="banner"],[role="navigation"],svg,img,video,canvas'))return null;
-  const root=el.closest('p,[dir="auto"],[data-ad-preview="message"],[data-ad-comet-preview="message"],span,div');
-  if(!root||!(root.textContent||'').trim())return null;
-  const control=el.closest('[role="button"]');
-  // An interactive post/comment wrapper is not the same as Like/Reply/etc.
-  if(control){
-   const aria=control.getAttribute('aria-label')||'',visible=control.textContent||'';
-   const label=aria.length<=90?norm(aria):'',visibleLabel=visible.length<=90?norm(visible):'';
-   if(selectionControlLabels.has(label)||selectionControlLabels.has(visibleLabel))return null;
-   if(!el.closest('article,[role="article"],[data-commentid],[role="comment"]')&&!el.closest('[dir="auto"],p,[data-ad-preview],[data-ad-comet-preview]'))return null;
-  }
-  return {el,root,control};
- }
- function prepareSelection(e){
-  if(cfg.textSelection===false||e.isPrimary===false||e.pointerType==='mouse'&&e.button!==0)return;
-  const target=readingTarget(e.target);selectionTargetInfo={prepared:false,buttonWrapper:false,inlineBlocked:false,alreadyCancelled:!!e.defaultPrevented,eventType:e.type};if(!target)return;
-  restoreSelectionOverrides();lastTap=null;touch=null;
-  selectionTargetInfo={...selectionTargetInfo,prepared:true,buttonWrapper:!!target.control};
-  let node=target.el;
-  for(let depth=0;node&&node!==document.body&&depth<10;depth++,node=node.parentElement){
-   const entry={marked:node.hasAttribute('data-fpro-selectable-text')};
-   for(const key of ['user-select','-webkit-user-select']){
-    entry[key]={value:node.style.getPropertyValue(key),priority:node.style.getPropertyPriority(key)};
-    if(entry[key].value==='none')selectionTargetInfo.inlineBlocked=true;
-   }
-   selectionOverrides.set(node,entry);
-   for(const key of ['user-select','-webkit-user-select'])node.style.setProperty(key,'text','important');
-   if(node===target.root)node.setAttribute('data-fpro-selectable-text','');
-   ownedStyles.set(node,node.getAttribute('style'));
-   if(node.matches('article,[role="article"],[role="comment"],[data-commentid]'))break;
-  }
-  // Preserve the browser default (selection/scrolling); avoid Meta's delegated
-  // pointer/touch cancellation on reading text. Ordinary click still propagates.
-  e.stopPropagation();
- }
- window.addEventListener('pointerdown',prepareSelection,true);
- window.addEventListener('touchstart',e=>{
-  if(!e.touches||e.touches.length===1)prepareSelection(e);
- },{capture:true,passive:true});
- // Android treats a long-pressed anchor as a link, not selectable text.
- // Temporarily disarm only hashtag hrefs while the finger is down; Android
- // then performs its own word selection. Restore before an ordinary click.
- let selectionLink=null;
- function restoreSelectionLink(){
-  const entry=selectionLink;if(!entry)return;selectionLink=null;clearTimeout(entry.timer);
-  // A recycled Facebook node may already have acquired a NEW destination.
-  if(!entry.link.hasAttribute('href'))entry.link.setAttribute('href',entry.href);
- }
- window.addEventListener('pointerdown',e=>{
-  restoreSelectionLink();
-  if(cfg.textSelection===false||e.isPrimary===false||e.pointerType==='mouse'&&e.button!==0)return;
-  const el=e.target.nodeType===1?e.target:e.target.parentElement;
-  if(!el||cfg.selectionScope==='posts'&&!postSelectionBody(el)||el.closest('button,input,textarea,select,[contenteditable]:not([contenteditable="false"]),.fpro-video-tools'))return;
-  const link=el.closest('a[href]');if(!link)return;
-  const href=link.getAttribute('href'),text=(link.textContent||'').trim();
-  if(!/(?:\/hashtag\/|[?&]hashtag=)/i.test(href)||!/^#[^\s#]+$/.test(text))return;
-  selectionLink={link,href,x:e.clientX,y:e.clientY,id:e.pointerId,timer:setTimeout(restoreSelectionLink,1500)};
-  link.removeAttribute('href');
- },true);
- document.addEventListener('pointermove',e=>{if(selectionLink&&selectionLink.id===e.pointerId&&Math.hypot(e.clientX-selectionLink.x,e.clientY-selectionLink.y)>14)restoreSelectionLink();},true);
- document.addEventListener('pointerup',restoreSelectionLink,true);
- document.addEventListener('pointercancel',()=>{if(selectionLink)setTimeout(restoreSelectionLink,0);},true);
- document.addEventListener('click',restoreSelectionLink,true);
- window.addEventListener('blur',restoreSelectionLink);
- function updateSelection(){
-  if(cfg.textSelection===false){restoreSelectionLink();restoreSelectionOverrides();selectionStyle.remove();return;}
-  if(!selectionStyle.textContent)selectionStyle.textContent=`
-   body p,body span,body [dir="auto"],body [role="article"],body [role="article"] *,body article,body article *,body a[href*="/hashtag/"],body a[href*="hashtag="],body [data-ad-preview="message"],body [data-ad-comet-preview="message"]{-webkit-user-select:text!important;user-select:text!important}
-   body button,body button *,body [role="button"],body [role="button"] *,body select,body video,body canvas,.fpro-video-tools,.fpro-video-tools *{-webkit-user-select:none!important;user-select:none!important}
-   body [data-fpro-selectable-text],body [data-fpro-selectable-text] *{-webkit-user-select:text!important;user-select:text!important}
-   body [data-fpro-selectable-text] button,body [data-fpro-selectable-text] button *{-webkit-user-select:none!important;user-select:none!important}
-   body input,body textarea,body [contenteditable]:not([contenteditable="false"]),body [contenteditable]:not([contenteditable="false"]) *{-webkit-user-select:auto!important;user-select:auto!important}
-  `;
-  if(!selectionStyle.isConnected)document.head.appendChild(selectionStyle);
- }
- window.addEventListener('contextmenu',e=>{
-  if(cfg.textSelection!==false&&readingTarget(e.target))e.stopPropagation();
- },true);
- window.addEventListener('selectstart',e=>{
-  if(cfg.textSelection!==false&&readingTarget(e.target))e.stopPropagation();
- },true);
+ if(el.textContent!==want)el.textContent=want;
+}
  const colors = {'طبيعي':'#1877f2','ذهبي':'#d4af37','أحمر':'#c62828','أخضر':'#17833e','بنفسجي':'#8643c5','برتقالي':'#ed701b','فيروزي':'#008c95','وردي':'#d34489','بني':'#805539','فضي':'#9ba6b0','أبيض':'#ffffff'};
  // Material You is serialized by native code; no new account-access bridge.
  function pageAccent(c=cfg){return c.color==='تلقائي'&&c.dynamic&&/^#[0-9a-f]{6}$/i.test(c.systemAccent||'')?c.systemAccent:colors[c.color];}
- // Build60: recover build23's readable-text preparation for Bloks/plain posts.
- // Exclude positively identified comments, not nested article layout wrappers.
- const commentIdRegions=Array.from({length:10},(_,n)=>'[id^="comment_'+n+'"]').join(',');
- const commentSelectionRegions='[data-fpro-comment-region],.comment,.comment-body,.comment_body,.UFIComment,.UFICommentBody,.UFI2Comment,[data-mcomponent="Comment"],[data-mcomponent="CommentBody"],[data-sigil~="comment-text"],[data-testid^="UFI2Comment/"],[role="comment"],[data-commentid],[data-comment-id],[data-sigil~="comment"],[data-sigil~="comment-body"],[data-testid="comment"],[data-testid="comment_body"],[data-testid="UFI2Comment/body"],[data-testid^="comment-"],[data-testid^="comment_"],[aria-label^="Comment by " i],[aria-label^="Reply by " i],[aria-label^="تعليق بواسطة"],[aria-label^="تعليق من"],'+commentIdRegions;
- const messageSelectionRegions='[data-ad-preview="message"],[data-ad-comet-preview="message"],[data-testid="post_message"],[data-sigil~="story-body"]';
- // Bloks comments can be anonymous divs: use their own permalink + Reply,
- // never the nesting of articles or the presence of a comments toolbar alone.
- const inferredComments=new Set();let commentObserver=null;
- function commentPermalink(link){return /[?&](?:comment_id|reply_comment_id)=\d+(?:[&#]|$)/.test(link.getAttribute('href')||'');}
- function inferCommentRoot(link){
-  if(!commentPermalink(link))return null;
-  for(let root=link.parentElement,d=0;root&&d<7;root=root.parentElement,d++){
-   if(root.matches('body,main,[role="main"],[role="feed"],header,nav')||root.querySelector(messageSelectionRegions))break;
-   const reply=Array.from(root.querySelectorAll('a,button,[role="button"]')).some(el=>/^(?:reply|رد|الرد)$/.test(norm(el.getAttribute('aria-label')||el.textContent)));
-   const author=Array.from(root.querySelectorAll('a[href]')).some(a=>!commentPermalink(a)&&/^(?:https?:\/\/(?:m\.|www\.)?facebook\.com)?\/(?:profile\.php|people\/|user\/|[\w.]+\/?(?:\?|$))/.test(a.getAttribute('href')||'')&&!selectionControlLabels.has(norm(a.textContent)));
-   if(reply&&author&&root.querySelector('p,span,[dir="auto"],.native-text,[data-mcomponent="TextArea"]'))return root;
-  }
-  return null;
- }
- function refreshCommentRegions(roots=[document.body]){
-  for(const root of inferredComments){
-   if(root.isConnected&&Array.from(root.querySelectorAll('a[href]')).some(a=>inferCommentRoot(a)===root))continue;
-   root.removeAttribute('data-fpro-comment-region');inferredComments.delete(root);
-  }
-  for(const scope of roots){if(!scope||scope.nodeType!==1)continue;
-   const links=scope.matches('a[href]')?[scope]:Array.from(scope.querySelectorAll('a[href]')).slice(0,1600);
-   for(const link of links){const root=inferCommentRoot(link);if(!root||inferredComments.has(root))continue;
-    if(Array.from(selectionOverrides.keys()).some(el=>root.contains(el)))restoreSelectionOverrides();
-    root.setAttribute('data-fpro-comment-region','');inferredComments.add(root);
-   }
-  }
- }
- function watchCommentRegions(){
-  if(commentObserver)commentObserver.disconnect();
-  if(cfg.selectionScope!=='posts'||cfg.textSelection===false){for(const root of inferredComments)root.removeAttribute('data-fpro-comment-region');inferredComments.clear();return;}
-  refreshCommentRegions();
-  if(!commentObserver)commentObserver=new MutationObserver(records=>{
-   const roots=new Set();for(const r of records){for(const n of r.addedNodes||[])if(n.nodeType===1&&!/^fpro/i.test(n.id))roots.add(n);let root=r.target.nodeType===1?r.target:r.target.parentElement;if(root&&root.closest('#fpro-selection-style,.fpro-video-tools'))continue;for(let i=0;root&&i<6&&!root.matches('body,main,[role="feed"]');i++,root=root.parentElement)roots.add(root);}
-   refreshCommentRegions(roots);
-  });
-  commentObserver.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['href','aria-label','class']});
- }
- const postSelectionRegions=messageSelectionRegions+',body p,body span,body [dir="auto"],body .native-text,body article,body [role="article"]';
- function postSelectionBody(el){
-  if(!el||el.closest(commentSelectionRegions)||el.closest('button,input,textarea,select,[contenteditable]:not([contenteditable="false"]),.fpro-video-tools,header,nav,[role="navigation"],[role="toolbar"]'))return null;
-  return el.closest(messageSelectionRegions+',p,[dir="auto"],.native-text,span,div,article,[role="article"]');
- }
- const unrestrictedReadingTarget=readingTarget;
- readingTarget=function(target){
-  const el=target&&target.nodeType===1?target:target&&target.parentElement;
-  if(cfg.selectionScope==='posts'&&!postSelectionBody(el)){
-   if(el&&el.closest(commentSelectionRegions)){restoreSelectionLink();restoreSelectionOverrides();}
-   return null;
-  }
-  return unrestrictedReadingTarget(target);
- };
- const unrestrictedUpdateSelection=updateSelection;let activeSelectionScope='legacy';
- updateSelection=function(){
-  watchCommentRegions();
-  if(cfg.selectionScope!=='posts'){
-   if(activeSelectionScope==='posts')selectionStyle.textContent='';activeSelectionScope='legacy';return unrestrictedUpdateSelection();
-  }
-  activeSelectionScope='posts';
-  if(cfg.textSelection===false){restoreSelectionLink();restoreSelectionOverrides();selectionStyle.remove();return;}
-  const postCss=`
-   body{-webkit-user-select:auto;user-select:auto}
-   :is(${postSelectionRegions}),:is(${postSelectionRegions}) *{-webkit-user-select:text!important;user-select:text!important}
-   :is(${commentSelectionRegions}),:is(${commentSelectionRegions}) *{-webkit-user-select:none!important;user-select:none!important}
-   header,header *,nav,nav *,[role="navigation"],[role="navigation"] *,button,button *,[role="button"],select,video,canvas,.fpro-video-tools,.fpro-video-tools *{-webkit-user-select:none!important;user-select:none!important}
-   :is(${postSelectionRegions}) [data-fpro-selectable-text]{-webkit-user-select:text!important;user-select:text!important}
-   input,textarea,[contenteditable]:not([contenteditable="false"]),[contenteditable]:not([contenteditable="false"]) *{-webkit-user-select:auto!important;user-select:auto!important}
-  `;
-  if(selectionStyle.textContent!==postCss)selectionStyle.textContent=postCss;
-  if(!selectionStyle.isConnected)document.head.appendChild(selectionStyle);
- };
  const LIGHT_MODE_FG = {'ذهبي':'#8a6500','فضي':'#56616b','أبيض':'#333','برتقالي':'#a64600'};
  const norm = s => (s || '').normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640\u200B-\u200F\u2066-\u2069]/g,'').replace(/\s+/g,' ').toLowerCase().trim().replace(/[·•\s:.!؟]+$/g,'');
- const selectionControlLabels=new Set(['like','love','reply','replies','share','follow','comment','comments','send','save','copy','cancel','more','see more','see less','play','pause','إعجاب','أعجبني','رد','ردود','مشاركة','متابعة','تعليق','تعليقات','التعليقات','إرسال','حفظ','نسخ','إلغاء','المزيد','عرض المزيد','عرض أقل','تشغيل','إيقاف'].map(norm));
- // Build43: only positive action evidence excludes reading. Generic role,
- // pressed/popup metadata and prose-prefixed aria labels are not action proof.
- function selectionActionTarget(el){
-  const ui=el.closest('[role="toolbar"],[role="menu"],[role="menubar"],[role="listbox"],[role="menuitem"],[role="menuitemradio"]');
-  const article=el.closest('article,[role="article"],[role="comment"],[data-commentid]');
-  if(ui&&(!article||article.contains(ui)))return true;
-  let node=el;
-  for(let depth=0;node&&depth<7;depth++,node=node.parentElement){
-   if(node.matches('article,[role="article"],[role="comment"],[data-commentid],body,html'))break;
-   if(node.matches('[role="button"],[role="link"],a,[onclick],[tabindex],[aria-pressed],[aria-haspopup]')){
-    const href=node.getAttribute('href')||'',sigil=node.getAttribute('data-sigil')||'',test=node.getAttribute('data-testid')||'';
-    if(/\/(?:a\/)?(?:like|reaction|reactions|ufi)(?:\.php|\/|\?|$)/i.test(href)||/(?:^|\s)(?:like|reaction)(?:-|\s|$)/i.test(sigil)||/reaction|ufi.*like/i.test(test))return true;
-    const visible=node.textContent||'';
-    if(visible.length<=90){const text=norm(visible),counter=/^(?:like|liked|unlike|react|reactions?|love|reply|share|comment|(?:ال)?اعجاب|اعجبني|اعجبنى|تفاعل|تفاعلات|رد|مشاركة|تعليق)[\s\d٠-٩۰-۹.,،:·•()👍❤️❤😆😮😢😡🥰]*$/i;if(selectionControlLabels.has(text)||counter.test(text))return true;}
-    // Icon-only controls need explicit action evidence. Never infer an action
-    // from an unknown role-button containing a real post/comment sentence.
-    if(/^[\s\d٠-٩۰-۹.,،:·•()👍❤️❤😆😮😢😡🥰]*$/.test(visible)){
-     if(node.hasAttribute('aria-pressed')||node.hasAttribute('aria-haspopup'))return true;
-     for(const name of ['aria-label','title'])if(/^(?:like|unlike|react|reaction|اعجاب|تفاعل)(?:$|\s)/i.test(norm(node.getAttribute(name))))return true;
-    }
-   }
-  }
-  return false;
- }
  const workStats={scans:0,deferred:0,lastScanMs:0,maxScanMs:0,queuedColorRoots:0};
  let lastScanFinished=-Infinity,activePointers=new Set(),touchHeld=false,quietUntil=0;
  const deferredColors=new Set();
@@ -806,8 +644,13 @@
   if(cfg.enhance===false||document.hidden)return;
   if(!force&&interactionBusy()){workStats.deferred++;requestScan(300);return;}
   const started=performance.now();
+  // ─── 2.18.2 مرحلة التنسيق (محصّنة) ───
+  // ملاحظة المالك: أثناء قلب الفيديوهات يختفي الزر والشريط نهائياً. أي
+  // استثناء في تمريرة الإخفاء/التلوين كان يجهض scan قبل مرحلة الفيديو،
+  // فلا يُرفق أي فيديو جديد بعدها أبداً. المرحلتان منفصلتان الآن: فشل
+  // التنسيق لا يمنع أبداً تثبيت زر التنزيل وشريط قوس قزح.
+  try{
   if(deferredColors.size){const roots=Array.from(deferredColors).filter(el=>el.isConnected);deferredColors.clear();workStats.queuedColorRoots=0;const records=roots.map(el=>({type:'childList',target:el,addedNodes:[el]}));fastHashtags(records);fastReferenceColors(records);}
-  if(Array.from(selectionOverrides.keys()).some(el=>!el.isConnected))restoreSelectionOverrides();
   if(window.FproColor&&window.FproColor.prune)window.FproColor.prune();
   if(window.FproNoapp&&window.FproNoapp.prune)window.FproNoapp.prune();
   hidingPass=new Set();
@@ -841,10 +684,14 @@
    window.FproColor.set({recolor:!!pageAccent()&&cfg.color!=='طبيعي',uiAccent:pageAccent()||'#D4AF37'});window.FproColor.pass();
   }
   if(window.FproNoapp){if(referencePrompts){window.FproNoapp.set({noOpenApp:!!cfg.appBanner});window.FproNoapp.hunt();}else window.FproNoapp.restore();}
-  videos.forEach((entry,video)=>{if(!video.isConnected || (!cfg.downloads && !cfg.rainbow)) {entry.dispose(); videos.delete(video);}});
-  if(cfg.downloads || cfg.rainbow) document.querySelectorAll('video').forEach(attachVideo);
-  layoutVideos();
-  syncStoryImages();
+  }catch(_){/* مرحلة التنسيق فشلت — مرحلة الفيديو لا تُجهض أبداً */}
+  // ─── 2.18.2 مرحلة الفيديو (مضمونة التنفيذ دائماً) ───
+  try{
+   videos.forEach((entry,video)=>{if(!video.isConnected || (!cfg.downloads && !cfg.rainbow)) {entry.dispose(); videos.delete(video);}});
+   if(cfg.downloads || cfg.rainbow) document.querySelectorAll('video').forEach(video=>{try{attachVideo(video);}catch(_){}});
+   layoutVideos();
+   
+  }catch(_){}
   lastScanFinished=performance.now();workStats.scans++;workStats.lastScanMs=Math.round(lastScanFinished-started);workStats.maxScanMs=Math.max(workStats.maxScanMs,workStats.lastScanMs);
  }
  function signature(video){return [video.src,video.currentSrc].join('|');}
@@ -895,160 +742,13 @@
   const link=rawPermalink(video),old=identityBaseline.get(video);
   return staleIdentity(video)&&old&&link===old.link?'':link; // Never reuse the entry clip of a recycled player.
  }
- function playerViewportBottom(){
-  const size=window.__fproViewport;
-  const vv=window.visualViewport;
-  const cssWidth=vv&&vv.scale>1?vv.width:innerWidth;
-  const measured=size&&size.width>0&&size.height>0?size.height*cssWidth/size.width:innerHeight;
-  const bottom=Number.isFinite(measured)&&measured>0?measured:innerHeight;
-  const keyboard=vv&&vv.height<innerHeight*.75&&document.activeElement&&document.activeElement.matches('input,textarea,[contenteditable="true"]');
-  return keyboard?Math.min(bottom,vv.offsetTop+vv.height):bottom;
- }
- function immersivePlayer(video,rect){
-  if(rect.width<Math.min(280,innerWidth*.6)||rect.height<=60)return false;
-  if(/^\/(?:reels?|watch|videos?)(?:\/|\.php|$)/.test(location.pathname)||document.fullscreenElement)return true;
-  // Real account evidence: the same viewport-sized Reel also appears on a
-  // non-Reels URL. Identify its isolated player frame, not the pathname alone.
-  if(rect.width<innerWidth*.9)return false;
-  const bottom=playerViewportBottom();
-  let root=video.parentElement;
-  for(let depth=0;root&&depth<8;depth++,root=root.parentElement){
-   if(root.matches('body,html,[role="feed"]'))break;
-   const r=root.getBoundingClientRect();
-   if(r.width<innerWidth*.9||Math.abs(r.left)>12||r.top>16||r.top< -64||r.height<bottom*.85||r.height>bottom+64||r.bottom<bottom-40)continue;
-   const live=Array.from(root.querySelectorAll('video')).filter(v=>{const b=v.getBoundingClientRect();return rendered(v)&&b.width>0&&b.height>0&&b.bottom>0&&b.top<bottom;});
-   if(live.length===1&&live[0]===video)return true;
-   if(live.length>1)return false;
-  }
-  return false;
- }
- function seekVisualSurface(el,rect){
-  const parent=el.parentElement;
-  if(!parent||!parent.matches('div,span')||parent.closest('.fpro-video-tools')||parent.textContent.trim())return el;
-  if(parent.querySelector('button,a,[role="button"],video,textarea,select,[contenteditable],input:not([type="range"])'))return el;
-  const controls=parent.querySelectorAll('input[type="range"],[role="slider"],[role="progressbar"]');
-  if(controls.length!==1||controls[0]!==el)return el;
-  const r=parent.getBoundingClientRect();
-  // The diagnostic's gray paint surface is a DIV matching the transparent input.
-  // Hide this tightly bounded surface, never a caption/player/actions container.
-  return r.height>0&&r.height<=40&&['left','top','width','height'].every(k=>Math.abs(r[k]-rect[k])<=3)?parent:el;
- }
- function nativeSeekControl(video,rect,viewportBottom){
-  const immersive=immersivePlayer(video,rect),candidates=new Map();
-  let root=video.parentElement;
-  for(let depth=0;root&&depth<8;depth++,root=root.parentElement){
-   if(root.matches('body,html,[role="feed"]'))break;
-   const pageRoot=root.matches('main,[role="main"]');
-   if(pageRoot&&!immersive)break;
-   // A sibling footer is eligible only in this player's single-visible-video scope.
-   const live=Array.from(root.querySelectorAll('video')).filter(v=>{const r=v.getBoundingClientRect();return rendered(v)&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;});
-   if(live.some(v=>v!==video))break;
-   for(const el of Array.from(root.querySelectorAll('input[type="range"],[role="slider"],[role="progressbar"],[aria-valuemin][aria-valuemax]')).slice(0,24)){
-    if(el.closest('.fpro-video-tools')||candidates.has(el))continue;
-    const label=[el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('aria-valuetext')].filter(Boolean).join(' ');
-    if(/volume|sound|brightness|صوت|سطوع/i.test(label))continue;
-    const r=el.getBoundingClientRect(),c=getComputedStyle(el);
-    if(c.display==='none'||(c.visibility==='hidden'&&!el.hasAttribute('data-fpro-native-seek')))continue;
-    // A transparent semantic range is the site's live hit area, not an absent slider.
-    if(c.opacity==='0'&&!el.matches('input[type="range"],[role="slider"]'))continue;
-    const named=/seek|progress|playback|timeline|تقدم|تقدّم|تقديم|موضع|وقت|مدة/i.test(label)||/\d{1,2}:\d{2}/.test(label);
-    const bottomSlot=immersive&&r.top>=viewportBottom-90&&r.width>=rect.width*.65;
-    // A full-width semantic range in an isolated player footer is eligible even
-    // with an unfamiliar localized label. Diagnostic booleans do not reveal
-    // whether an unrecognized label exists. Volume exclusions still apply.
-    if(!named&&!(bottomSlot&&el.matches('input[type="range"],[role="slider"],[role="progressbar"]')))continue;
-    const nearVideo=r.top>=rect.bottom-100&&r.top<=rect.bottom+100;
-    if(r.width>=Math.min(100,rect.width*.4)&&r.height>0&&r.height<=40&&(immersive?bottomSlot:nearVideo)&&r.bottom>0&&r.bottom<=viewportBottom&&r.left>=rect.left-4&&r.right<=rect.right+4)candidates.set(el,{el,rect:r,surface:seekVisualSurface(el,r)});
-   }
-   if(pageRoot||(!immersive&&root.matches('article,[role="article"],[role="dialog"]')))break;
-  }
-  const list=Array.from(candidates.values());
-  // Prefer the isolated footer; refuse ambiguous controls rather than hide both.
-  const footer=list.filter(c=>immersive&&c.rect.top>=viewportBottom-90);
-  return footer.length===1?footer[0]:list.length===1?list[0]:null;
- }
- function attachVideo(video) {
-  if(videos.has(video)) return;
-  const store=video.closest('[data-store]');identityBaseline.set(video,{source:signature(video),link:rawPermalink(video),store:store?store.getAttribute('data-store'):null});
-  const overlay=document.createElement('div'); overlay.className='fpro-video-tools';
-  const button=document.createElement('button'); button.className='fpro-download';button.type='button';button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" focusable="false"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';button.setAttribute('aria-label','تنزيل الفيديو');
-  const track=document.createElement('div');track.className='fpro-track';
-  const fill=document.createElement('div');fill.className='fpro-fill';
-  const ball=document.createElement('span');ball.className='fpro-ball';ball.setAttribute('aria-hidden','true');ball.textContent='⚽️';fill.appendChild(ball);track.appendChild(fill);
-  const seek=document.createElement('input');seek.type='range';seek.min='0';seek.max='1000';seek.step='1';seek.value='0';seek.className='fpro-seek';seek.setAttribute('aria-label','تقدم الفيديو');track.appendChild(seek);
-  const transport=document.createElement('div');transport.className='fpro-transport';transport.hidden=true;
-  const toggle=document.createElement('button');toggle.type='button';toggle.setAttribute('aria-label','تشغيل الفيديو');
-  const soundButton=document.createElement('button');soundButton.type='button';soundButton.setAttribute('aria-label','كتم الصوت');
-  const clock=document.createElement('span');clock.className='fpro-clock';clock.dir='ltr';
-  const fullButton=document.createElement('button');fullButton.type='button';fullButton.textContent='⛶';fullButton.setAttribute('aria-label','ملء الشاشة');
-  transport.append(toggle,soundButton,clock,fullButton);
-  toggle.onclick=e=>{e.stopPropagation();if(video.paused){const request=video.play();if(request&&request.catch)request.catch(()=>progress());}else video.pause();};
-  soundButton.onclick=e=>{e.stopPropagation();video.muted=!video.muted;if(!video.muted&&video.volume===0)video.volume=1;progress();};
-  fullButton.onclick=e=>{e.stopPropagation();enterFullscreen(video);};
-  let ownsControls=false;
-  const controlsObserver=new MutationObserver(()=>{if(ownsControls&&video.controls)video.controls=false;});
-  function releaseControls(){controlsObserver.disconnect();if(ownsControls){ownsControls=false;video.controls=true;}transport.hidden=true;}
-  function replaceControls(active){
-   if(!active){releaseControls();return;}
-   // This branch runs only when HTMLVideoElement itself owns native controls.
-   // CSS cannot reliably select WebView's closed media-control shadow tree.
-   if(!ownsControls&&video.controls){ownsControls=true;controlsObserver.observe(video,{attributes:true,attributeFilter:['controls']});video.controls=false;}
-   transport.hidden=!ownsControls;
-  }
-  overlay.appendChild(button);overlay.appendChild(track);overlay.appendChild(transport);document.documentElement.appendChild(overlay);
-  let pos={x:12,y:12};try{pos=JSON.parse(localStorage.getItem('fpro-button')) || pos;}catch(_){}
-  let start=null,moving=false,held=false,timer=null;
-  function placeButton(){const top=parseFloat(overlay.style.top)||0;const minY=Math.max(0,-top+4);const maxY=Math.min(overlay.clientHeight-44,innerHeight-top-44);button.style.left=Math.max(0,Math.min(Math.max(0,overlay.clientWidth-44),pos.x))+'px';button.style.top=Math.max(0,Math.min(Math.max(0,maxY),Math.max(minY,pos.y)))+'px';}
-  button.onpointerdown=e=>{start={x:e.clientX,y:e.clientY,left:button.offsetLeft,top:button.offsetTop};moving=false;held=false;timer=setTimeout(()=>{held=true;try{button.setPointerCapture(e.pointerId);}catch(_){}},400);e.stopPropagation();};
-  button.onpointermove=e=>{if(!held || !start)return;moving=true;pos={x:start.left+e.clientX-start.x,y:start.top+e.clientY-start.y};placeButton();};
-  button.onpointerup=()=>{clearTimeout(timer);if(moving)try{localStorage.setItem('fpro-button',JSON.stringify(pos));}catch(_){}start=null;};
-  button.onpointercancel=()=>{clearTimeout(timer);start=null;};
-  button.onclick=e=>{e.preventDefault();e.stopPropagation();if(moving)return;
-   if(video.readyState===0&&video.networkState===2){location.href='fpro://download?media=&link=';return;}
-   location.href='fpro://download?media='+encodeURIComponent(mediaSource(video))+'&link='+encodeURIComponent(videoPermalink(video));
-  };
-  function progress(){const valid=Number.isFinite(video.duration)&&video.duration>0;const fraction=valid?Math.max(0,Math.min(1,video.currentTime/video.duration)):0;fill.style.transition=video.paused||video.seeking?'none':'width 240ms linear';fill.style.width=(fraction*100)+'%';seek.value=String(Math.round(fraction*1000));seek.disabled=!valid;
-   const time=value=>{const n=Number.isFinite(value)?Math.max(0,Math.floor(value)):0;return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');};
-   clock.textContent=time(video.currentTime)+' / '+(valid?time(video.duration):'—');toggle.textContent=video.paused?'▶':'❚❚';toggle.setAttribute('aria-label',video.paused?'تشغيل الفيديو':'إيقاف مؤقت');soundButton.textContent=video.muted||video.volume===0?'🔇':'🔊';soundButton.setAttribute('aria-label',video.muted?'إلغاء كتم الصوت':'كتم الصوت');
-   ball.style.animationPlayState=valid&&!video.paused&&!video.ended?'running':'paused';seek.setAttribute('aria-valuetext',valid?Math.floor(video.currentTime)+' / '+Math.floor(video.duration)+' ثانية':'بث مباشر أو مدة غير متاحة');}
-  seek.oninput=e=>{e.stopPropagation();if(Number.isFinite(video.duration)&&video.duration>0){try{video.currentTime=Number(seek.value)/1000*video.duration;}catch(_){}progress();}};
-  seek.onclick=e=>e.stopPropagation();
-  const events=['timeupdate','durationchange','loadedmetadata','seeking','ended','emptied','play','pause','volumechange'];events.forEach(name=>video.addEventListener(name,progress));
-  video.addEventListener('play',scheduleLayout);video.addEventListener('pause',scheduleLayout);
-  if(resize)resize.observe(video);
-  let nativeTrack=null,nativeSurface=null,nextSeekProbe=0,seekRoute='';
-  function releaseNativeTrack(){if(nativeTrack)nativeTrack.removeAttribute('data-fpro-native-seek');if(nativeSurface)nativeSurface.removeAttribute('data-fpro-native-seek');nativeTrack=null;nativeSurface=null;}
-  videos.set(video,{layout(allowed=true,dialog=visibleDialog()){
-   if(!allowed){overlay.hidden=true;releaseControls();releaseNativeTrack();video.removeAttribute('data-fpro-rainbow');return;}
-   const r=video.getBoundingClientRect();overlay.hidden=!(r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth) || !!(dialog&&!dialog.contains(video));
-   if(cfg.rainbow&&!overlay.hidden){if(!video.hasAttribute('data-fpro-rainbow'))video.setAttribute('data-fpro-rainbow','');}else video.removeAttribute('data-fpro-rainbow');
-   overlay.style.left=r.left+'px';overlay.style.top=r.top+'px';overlay.style.width=r.width+'px';
-   const viewportBottom=playerViewportBottom();
-   const immersive=immersivePlayer(video,r);
-   replaceControls(immersive&&cfg.rainbow&&!overlay.hidden);
-   let bottom=immersive?viewportBottom:r.bottom;
-   let native=null;
-   if(seekRoute!==location.pathname){seekRoute=location.pathname;nextSeekProbe=0;}
-   if(!cfg.rainbow)nextSeekProbe=0;
-   if(!overlay.hidden&&cfg.rainbow){
-    // Cache discovery, not coordinates: scrolling still reads fresh slot geometry.
-    // Whole-player queries on every animation frame caused avoidable rendering work.
-    if(nativeTrack&&nativeTrack.isConnected){const nr=nativeTrack.getBoundingClientRect();const label=[nativeTrack.getAttribute('aria-label'),nativeTrack.getAttribute('title')].filter(Boolean).join(' ');if(!/volume|sound|brightness|صوت|سطوع/i.test(label)&&nr.width>0&&nr.height>0&&nr.bottom<=viewportBottom&&(!immersive||nr.top>=viewportBottom-90))native={el:nativeTrack,rect:nr,surface:seekVisualSurface(nativeTrack,nr)};}
-    if(performance.now()>=nextSeekProbe){native=nativeSeekControl(video,r,viewportBottom);nextSeekProbe=performance.now()+1000;}
-   }
-   if(nativeTrack!==(native&&native.el)||nativeSurface!==(native&&native.surface)){releaseNativeTrack();if(native){nativeTrack=native.el;nativeSurface=native.surface;nativeTrack.setAttribute('data-fpro-native-seek','');nativeSurface.setAttribute('data-fpro-native-seek','');}}
-   // Replace only a confidently identified time slider, never volume/play/account controls.
-   // Keep its layout slot so the site does not jump; restore it when our tools leave.
-   if(native)bottom=Math.min(viewportBottom,native.rect.top+native.rect.height/2+13.5);
-   overlay.style.height=Math.max(0,bottom-r.top)+'px';
-   // Anchor the seek surface in viewport coordinates, independent of video height
-   // and any site's inherited bottom/position rules on player descendants.
-   track.style.setProperty('position','fixed','important');track.style.setProperty('top',(bottom-32)+'px','important');track.style.setProperty('left',(r.left+16)+'px','important');track.style.setProperty('width',Math.max(0,r.width-32)+'px','important');track.style.setProperty('right','auto','important');track.style.setProperty('bottom','auto','important');
-   transport.style.setProperty('position','fixed','important');transport.style.setProperty('top',(bottom-66)+'px','important');transport.style.setProperty('left',(r.left+16)+'px','important');transport.style.setProperty('width',Math.max(0,r.width-32)+'px','important');
-   button.hidden=!cfg.downloads;track.hidden=!cfg.rainbow||overlay.hidden;placeButton();progress();
-  },dispose(){releaseControls();releaseNativeTrack();video.removeAttribute('data-fpro-rainbow');video.removeEventListener('play',scheduleLayout);video.removeEventListener('pause',scheduleLayout);if(resize)resize.unobserve(video);clearTimeout(timer);events.forEach(name=>video.removeEventListener(name,progress));overlay.remove();}});
-
- }
+ // Media lifecycle is independent of color/selection scan throttling.
+ const mediaSurface=window.FproMediaSurface.create({
+  entries:videos,getConfig:()=>cfg,
+  onAttach(video){const store=video.closest('[data-store]');identityBaseline.set(video,{source:signature(video),link:rawPermalink(video),store:store?store.getAttribute('data-store'):null});},
+  download(video){window.FproPlayerPostDownload.begin(video);}
+ });
+ function attachVideo(video){mediaSurface.attach(video);}
  // A document-level capture listener also sees touches on Facebook's player
  // cover layers. It is independent of download/progress overlay attachment.
  let touch=null,lastTap=null,lastFullscreen= -Infinity;
@@ -1061,7 +761,7 @@
    return r.width>0&&r.height>0&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom&&c.display!=='none'&&c.visibility!=='hidden';
   });
   const video=candidates.find(v=>v===target || v.contains(target)) || candidates.find(v=>(target.closest('[role="article"],article')&&target.closest('[role="article"],article').contains(v))) || candidates[0];
-  if(!video)return null;
+  if(!video || !window.FproMediaSurface.ownsTop(video,e.clientX,e.clientY))return null;
   const dialog=target.closest('[role="dialog"]');if(dialog&&!dialog.contains(video))return null;
   const control=target.closest('a,button,[role="button"]');
   if(control){const r=control.getBoundingClientRect(),v=video.getBoundingClientRect();const label=norm(control.getAttribute('aria-label') || control.textContent);
@@ -1073,11 +773,10 @@
   // Entry-only, including WebView's native custom-video fullscreen path.
   if(document.fullscreenElement||document.webkitFullscreenElement||window.__fproNativeFullscreen||video.webkitDisplayingFullscreen)return;
   const now=performance.now();if(now-lastFullscreen<450)return;lastFullscreen=now;
-  function failed(){window.FproFullscreenRotation?.end();location.href='fpro://fullscreen-error';}
+  function failed(){location.href='fpro://fullscreen-error';}
   try {
    const enter=video.requestFullscreen || video.webkitRequestFullscreen || video.webkitEnterFullscreen;
    if(!enter){failed();return;}
-   window.FproFullscreenRotation?.begin();
    const result=enter.call(video);
    if(result&&typeof result.catch==='function')result.catch(failed);
   }catch(_){failed();}
@@ -1100,56 +799,33 @@
  document.addEventListener('dblclick',e=>{const video=gestureVideo(e);if(video){e.preventDefault();e.stopImmediatePropagation();enterFullscreen(video);}},true);
  function rendered(video){for(let el=video;el;el=el.parentElement){const c=getComputedStyle(el);if(c.display==='none'||c.visibility==='hidden'||c.visibility==='collapse'||c.opacity==='0')return false;}return true;}
  // null means a completed search found no dialog; do not search again per video.
- function visibleDialog(){return Array.from(document.querySelectorAll('[role="dialog"]')).find(el=>{const b=el.getBoundingClientRect(),s=getComputedStyle(el);return b.width>0&&b.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0';}) || null;}
- function layoutVideos(){
-  if(!videos.size)return;
-  const dialog=visibleDialog();
-  const candidates=Array.from(videos.keys()).map((video,index)=>{const r=video.getBoundingClientRect();const w=Math.max(0,Math.min(innerWidth,r.right)-Math.max(0,r.left)),h=Math.max(0,Math.min(innerHeight,r.bottom)-Math.max(0,r.top));
-   if(w*h<=0)return {video,r,index,visible:false,score:0};
-   const stack=document.elementsFromPoint?document.elementsFromPoint(Math.max(0,Math.min(innerWidth-1,r.left+r.width/2)),Math.max(0,Math.min(innerHeight-1,r.top+r.height/2))):[];
-   const hit=stack.indexOf(video);return {video,r,index,visible:w*h>0&&rendered(video),score:(hit>=0?100000-hit*100:0)+(!video.paused?1000:0)+w*h/10000+index/1000};
-  }).filter(c=>c.visible).sort((a,b)=>b.score-a.score);
-  const chosen=[];
-  for(const c of candidates){const overlaps=chosen.some(b=>{const area=Math.max(0,Math.min(c.r.right,b.r.right)-Math.max(c.r.left,b.r.left))*Math.max(0,Math.min(c.r.bottom,b.r.bottom)-Math.max(c.r.top,b.r.top));return area>Math.min(c.r.width*c.r.height,b.r.width*b.r.height)*.55;});if(!overlaps)chosen.push(c);}
-  videos.forEach((entry,video)=>entry.layout(chosen.some(c=>c.video===video),dialog));
- }
- function storyImageSource(el){if(el.tagName==='IMG')return el.currentSrc||el.src||'';const m=getComputedStyle(el).backgroundImage.match(/url\(["']?(https:[^"')]+)["']?\)/);return m?m[1]:'';}
- const storyImages=new Map();
- function syncStoryImages(){
-  const eligible=[];
-  if(cfg.downloads&&storyRoute()){
-   const videoPlaying=Array.from(document.querySelectorAll('video')).some(v=>{const r=v.getBoundingClientRect();return rendered(v)&&r.width>=120&&r.height>=180&&r.top<innerHeight&&r.bottom>0;});
-   if(!videoPlaying)for(const img of document.querySelectorAll('img,[style*="background-image"]')){const r=img.getBoundingClientRect();if(storyImageSource(img)&&!img.closest('header,[role="banner"]')&&rendered(img)&&r.width>=120&&r.height>=180&&r.top<innerHeight&&r.bottom>0&&r.left<innerWidth&&r.right>0)eligible.push({img,r});}
-  }
-  eligible.sort((a,b)=>b.r.width*b.r.height-a.r.width*a.r.height);
-  const current=eligible[0]&&eligible[0].img;
-  storyImages.forEach((tools,img)=>{if(img!==current){tools.remove();storyImages.delete(img);}});
-  if(!current)return;
-  let tools=storyImages.get(current);
-  if(!tools){tools=document.createElement('div');tools.className='fpro-video-tools fpro-story-tools';const button=document.createElement('button');button.className='fpro-download';button.type='button';button.textContent='↓';button.setAttribute('aria-label','تنزيل صورة القصة');button.style.left='12px';button.style.top='12px';button.onclick=e=>{e.preventDefault();e.stopPropagation();const media=storyImageSource(current);location.href='fpro://download?media='+encodeURIComponent(/^https:\/\//i.test(media)?media:'')+'&link='+encodeURIComponent(storyPermalink(current));};tools.appendChild(button);document.body.appendChild(tools);storyImages.set(current,tools);}
-  const r=current.getBoundingClientRect();tools.style.left=Math.max(0,r.left)+'px';tools.style.top=Math.max(0,r.top)+'px';tools.style.width=r.width+'px';tools.style.height=Math.min(r.height,innerHeight)+'px';
- }
+ // 2.18.2: a dialog must be truly ON STAGE to count. Facebook keeps comment
+ // drawers and sheets mounted (translated off-screen / aria-hidden) while the
+ // player lives outside them; the old width>0 test treated those ghosts as
+ // open and permanently hid every video's bar+button (owner's field report).
+ function visibleDialog(){return Array.from(document.querySelectorAll('[role="dialog"]')).find(el=>{const b=el.getBoundingClientRect(),s=getComputedStyle(el);if(s.display==='none'||s.visibility==='hidden'||s.opacity==='0')return false;if(b.width<=0||b.height<=0)return false;if(b.bottom<=0||b.top>=innerHeight||b.right<=0||b.left>=innerWidth)return false;if(el.getAttribute('aria-hidden')==='true')return false;return true;}) || null;}
+ function layoutVideos(){mediaSurface.layout();}
  let frame=null;
  function scheduleLayout(){
   // Keep controls attached during a fling, but defer expensive whole-page work
   // until scrolling settles. Fast hashtag mutation handling remains independent.
   requestScan(350,true);
-  if(frame===null)frame=requestAnimationFrame(()=>{frame=null;layoutVideos();syncStoryImages();});
+  if(frame===null)frame=requestAnimationFrame(()=>{frame=null;layoutVideos();});
  }
  window.addEventListener('scroll',scheduleLayout,true);window.addEventListener('resize',scheduleLayout);window.addEventListener('fproviewportchange',scheduleLayout);window.addEventListener('popstate',scheduleLayout);window.addEventListener('hashchange',scheduleLayout);
  const resize=typeof ResizeObserver==='function'?new ResizeObserver(scheduleLayout):null;
  function update(c){
   if(window.FproSiteEngine)window.FproSiteEngine.update(c);
   c=legacyConfig(c);
-  if(JSON.stringify(cfg)===JSON.stringify(c)&&(window.__fpro&&window.__fpro.ready)){updateSelection();scan();return;}
+  if(JSON.stringify(cfg)===JSON.stringify(c)&&(window.__fpro&&window.__fpro.ready)){updateTextSelection();scan();return;}
   window.__fpro.ready=true;
   if(window.FproColor)window.FproColor.off();
   // Preserve reference ownership across ON->ON updates. scan(true) below
   // performs the immediate hunt AFTER the new configuration/CSS is installed.
   if(window.FproNoapp){if(c.enhance!==false&&c.referenceEngine&&c.appBanner)window.FproNoapp.set({noOpenApp:true});else window.FproNoapp.restore();}
   deferredColors.clear();workStats.queuedColorRoots=0;
-  clearAdaptedMarkers();restoreTintVars(adaptedTints);cfg=c;updateSelection();iconDefs.remove();restoreTintVars();style.textContent='';restoreHidden();painted.forEach(el=>accentAttrs.forEach(k=>el.removeAttribute('data-fpro-accent-'+k)));painted.forEach(el=>el.removeAttribute('data-fpro-surface'));painted.clear();
-  if(c.enhance===false){observer.disconnect();observingDocument=false;if(resize)resize.disconnect();videos.forEach(entry=>entry.dispose());videos.clear();storyImages.forEach(tools=>tools.remove());storyImages.clear();style.remove();lastTap=null;touch=null;return;}
+  clearAdaptedMarkers();restoreTintVars(adaptedTints);cfg=c;updateTextSelection();iconDefs.remove();restoreTintVars();style.textContent='';restoreHidden();painted.forEach(el=>accentAttrs.forEach(k=>el.removeAttribute('data-fpro-accent-'+k)));painted.forEach(el=>el.removeAttribute('data-fpro-surface'));painted.clear();
+  if(c.enhance===false){observer.disconnect();observingDocument=false;if(resize)resize.disconnect();videos.forEach(entry=>entry.dispose());videos.clear();style.remove();lastTap=null;touch=null;return;}
   if(resize)resize.observe(document.body);
   if(!style.isConnected)document.head.appendChild(style);
   // The body/head can be replaced during site navigation. Observe the stable
@@ -1167,7 +843,6 @@
    ? `:root,body,.__fb-light-mode,.__fb-dark-mode{${['--accent','--primary-blue','--blue-link','--primary-button-background','--primary-deemphasized-button-text'].map(key=>key+':'+accent+'!important').join(';')};--primary-button-text:${contrast}!important}` : '';
   style.textContent=`
    ${rcTokens}
-   ${c.selectionScope==='posts'?'':'body{-webkit-user-select:text!important}'}
    /* Only policy-verified owned targets. A normal site style rewrite cannot
       expose them between observer delivery and the guarded frame scan. */
    [data-fpro-app-prompt],[data-fpro-reference-noapp]{display:none!important}
@@ -1177,17 +852,12 @@
    ${c.sticky?'[role="banner"],[data-fpro-adapt-sticky="header"]{position:sticky!important;top:0!important;z-index:1000!important}[data-fpro-adapt-sticky="tabs"]{position:sticky!important;top:var(--fpro-nav-offset,0px)!important;z-index:999!important}':''}
    ${c.reverse?'body{direction:ltr!important}':''}
    .fpro-video-tools{direction:ltr;position:fixed;z-index:10000;pointer-events:none;overflow:hidden}
-   .fpro-video-tools[hidden],.fpro-video-tools [hidden]{display:none!important}
+   .fpro-video-tools[hidden],.fpro-video-tools [hidden],.fpro-track[hidden]{display:none!important}
    .fpro-download{position:absolute;pointer-events:auto;box-sizing:border-box;display:grid;place-items:center;width:44px!important;height:44px!important;min-width:44px;min-height:44px;padding:0!important;border:1px solid #ffffff80!important;border-radius:50%!important;background:rgba(255,255,255,.12)!important;box-shadow:none!important;color:#fff!important;backdrop-filter:blur(2px);touch-action:none;-webkit-user-select:none;line-height:1}.fpro-download svg{pointer-events:none;color:inherit!important;background:none!important}
-   .fpro-transport{direction:ltr!important;display:flex;align-items:center;gap:10px;height:30px;pointer-events:auto;color:white!important;background:transparent!important;font:13px sans-serif;z-index:10001}
-   .fpro-transport button{display:grid!important;place-items:center;width:30px!important;height:30px!important;padding:0!important;border:0!important;background:transparent!important;color:white!important;font:18px sans-serif!important;cursor:pointer}
-   .fpro-clock{margin-left:auto!important;color:white!important;font:13px sans-serif!important;text-shadow:0 1px 2px #000;white-space:nowrap}
-   .fpro-track{position:absolute;bottom:0;left:16px;right:16px;height:32px;overflow:visible!important;pointer-events:auto;background:transparent!important;box-shadow:none!important;border:0!important}
+   .fpro-track{direction:ltr;position:absolute;bottom:0;left:16px;right:16px;height:32px;overflow:visible!important;pointer-events:auto;background:transparent!important;box-shadow:none!important;border:0!important;z-index:10000}
    .fpro-fill{position:absolute;overflow:visible!important;bottom:12px;left:0;height:3px;border-radius:4px;background:linear-gradient(90deg,red,orange,yellow,lime,cyan,blue,violet);width:0}
    .fpro-ball{position:absolute;right:-10px;top:-8.5px;width:20px!important;height:20px!important;display:block!important;font-family:"Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif!important;font-size:16px!important;line-height:20px!important;text-align:center!important;overflow:visible!important;animation:fpro-ball-roll 3s linear infinite;animation-play-state:paused;transform-origin:50% 50%;will-change:transform;backface-visibility:hidden;pointer-events:none}
    @keyframes fpro-ball-roll{from{transform:translateZ(0) rotate(0deg)}to{transform:translateZ(0) rotate(360deg)}}
-   [data-fpro-native-seek],[data-fpro-native-seek] *{visibility:hidden!important;pointer-events:none!important}
-   video[data-fpro-rainbow]::-webkit-media-controls-timeline{display:none!important}
    .fpro-seek{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:auto;touch-action:pan-y}
   `;
   scan(true);
@@ -1205,7 +875,7 @@
   const budget={remaining:384};
   for(const root of roots){
    if(budget.remaining--<=0)break;
-   if(!root||root.closest('#fpro-style,#fpro-selection-style,#fpro-icon-filter,.fpro-video-tools'))continue;
+   if(!root||root.closest('#fpro-style,#fpro-icon-filter,.fpro-video-tools'))continue;
    const nodes=[root];
    // Descend only added fragments; a character/style mutation is local.
    if(addedRoots.has(root))for(const n of boundedElements(root,'span,a,[role="link"]',384,budget))nodes.push(n);
@@ -1264,7 +934,10 @@
  }
  const observer=new MutationObserver(records=>{
   if(!document||cfg.enhance===false)return;
-  const relevant=records.filter(r=>{if(r.type==='childList'){const changes=[...r.addedNodes,...r.removedNodes];if(changes.length&&changes.every(n=>n.nodeType===1&&/^fpro/i.test(n.id)))return false;}const el=r.target.nodeType===1?r.target:r.target.parentElement;if(!el||el.closest('#fpro-style,#fpro-selection-style,#fpro-icon-filter,.fpro-video-tools'))return false;if(!el.hasAttribute('data-fpro-hidden')&&!el.hasAttribute('data-fpro-reference-noapp')&&window.FproColor&&window.FproColor.ownsStyle(el)&&(el.matches('style')||r.type==='attributes'&&r.attributeName==='style'))return false;if(r.type==='attributes'&&r.attributeName==='style'){const hiddenByUs=el.hasAttribute('data-fpro-hidden')||el.hasAttribute('data-fpro-reference-noapp');if(hiddenByUs)return !(el.style.getPropertyValue('display')==='none'&&el.style.getPropertyPriority('display')==='important');if(ownedStyles.get(el)===el.getAttribute('style'))return false;}return true;});
+  // 2.18.2: أي استثناء داخل المعالجة كان يمنع requestScan() نهائياً —
+  // يموت مسار الإحياء كله بطفرة واحدة خبيثة. المعالجة محصّنة الآن.
+  try{
+  const relevant=records.filter(r=>{if(r.type==='childList'){const changes=[...r.addedNodes,...r.removedNodes];if(changes.length&&changes.every(n=>n.nodeType===1&&/^fpro/i.test(n.id)))return false;}const el=r.target.nodeType===1?r.target:r.target.parentElement;if(!el||el.closest('#fpro-style,#fpro-icon-filter,.fpro-video-tools'))return false;if(!el.hasAttribute('data-fpro-hidden')&&!el.hasAttribute('data-fpro-reference-noapp')&&window.FproColor&&window.FproColor.ownsStyle(el)&&(el.matches('style')||r.type==='attributes'&&r.attributeName==='style'))return false;if(r.type==='attributes'&&r.attributeName==='style'){const hiddenByUs=el.hasAttribute('data-fpro-hidden')||el.hasAttribute('data-fpro-reference-noapp');if(hiddenByUs)return !(el.style.getPropertyValue('display')==='none'&&el.style.getPropertyPriority('display')==='important');if(ownedStyles.get(el)===el.getAttribute('style'))return false;}return true;});
   if(!relevant.length)return;
   if(interactionBusy()){deferColorRecords(relevant);fastReferenceColors(relevant,true);}
   else {fastHashtags(relevant);fastReferenceColors(relevant);}
@@ -1275,10 +948,13 @@
    return el&&el.matches('style')||r.type==='childList'&&Array.from(r.addedNodes).some(n=>n.nodeType===1&&n.matches('style,link[rel~="stylesheet"]')&&!/^fpro/i.test(n.id));
   }))window.FproNoapp.stylesChanged();
   adaptedSitePass(relevant.filter(r=>r.type==='childList').flatMap(r=>Array.from(r.addedNodes)).filter(n=>n.nodeType===1),true);
+  }catch(_){}
   requestScan();
  });
+ // Backward-compatible diagnostic name; no periodic rescue task remains.
+ window.__fproWatchdog=()=>({...mediaSurface.report(),eventDriven:true,beats:0});
  function colorReport(){
-  const report={version:60,appPrompt:window.FproPrompt?window.FproPrompt.report():null,selectionScope:cfg.selectionScope||'legacy',work:{...workStats,interactionBusy:interactionBusy(),adapted:{...adaptedStats}},media:window.__fproAudio?window.__fproAudio.report():null,documentStart:window.__fproEarly===true,enhance:cfg.enhance!==false,color:cfg.color,referenceEngine:!!cfg.referenceEngine,experimentalColorVars:cfg.experimentalColorVars===true,experimentalColorVarsActive:cfg.enhance!==false&&cfg.experimentalColorVars===true&&!!pageAccent()&&cfg.color!=='طبيعي',selection:{enabled:cfg.textSelection!==false,cssInstalled:selectionStyle.isConnected,preparedNodes:selectionOverrides.size,lastTarget:{...selectionTargetInfo}},matched:{},avatarSources:{img:0,svg:0,background:0},avatarFrames:[],canvasLayers:[],smallImages:[],remainingBlue:[]};
+  const report={version:68,videoBar:'event-driven-viewport-footer',watchdog:window.__fproWatchdog?window.__fproWatchdog():null,appPrompt:window.FproPrompt?window.FproPrompt.report():null,selectionScope:'slimsocial-astryxbook-port',work:{...workStats,interactionBusy:interactionBusy(),adapted:{...adaptedStats}},media:window.__fproAudio?window.__fproAudio.report():null,documentStart:window.__fproEarly===true,enhance:cfg.enhance!==false,color:cfg.color,referenceEngine:!!cfg.referenceEngine,experimentalColorVars:cfg.experimentalColorVars===true,experimentalColorVarsActive:cfg.enhance!==false&&cfg.experimentalColorVars===true&&!!pageAccent()&&cfg.color!=='طبيعي',selection:{enabled:cfg.textSelection!==false,engine:'slimsocial-astryxbook-port'},matched:{},avatarSources:{img:0,svg:0,background:0},avatarFrames:[],canvasLayers:[],smallImages:[],remainingBlue:[]};
   for(const key of accentAttrs)report.matched[key]=document.querySelectorAll('[data-fpro-accent-'+key+']').length;
   for(const photo of avatarPictures()){const key=photo.matches('img')?'img':photo.matches('image')?'svg':'background';report.avatarSources[key]++;}
   function paint(c){return {color:!!isBlue(c.color),background:!!isBlue(c.backgroundColor),border:['Top','Right','Bottom','Left'].some(side=>parseFloat(c['border'+side+'Width'])>0&&!['none','hidden'].includes(c['border'+side+'Style'])&&isBlue(c['border'+side+'Color'])),outline:parseFloat(c.outlineWidth)>0&&!['none','hidden'].includes(c.outlineStyle)&&!!isBlue(c.outlineColor),shadow:replaceBlue(c.boxShadow).changed,gradient:replaceBlue(c.backgroundImage).changed,fill:isBlue(c.fill),stroke:!!isBlue(c.stroke)};}
@@ -1307,6 +983,6 @@
   }
   return report;
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden)restoreSelectionLink();else scan();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)scan();});
  window.__fpro={update,colorReport,promptState:()=>({enabled:cfg.enhance!==false&&!!cfg.appBanner,enhance:cfg.enhance!==false,filterEnabled:!!cfg.appBanner,reference:!!cfg.referenceEngine,observingDocument,documentHidden:document.hidden,styleConnected:style.isConnected,scans:workStats.scans}),promptTiming:()=>({...promptUrgentTiming,prepaint:{...promptCheckpointTiming},priority:{...priorityPromptTiming}})};update(initial);
 })();

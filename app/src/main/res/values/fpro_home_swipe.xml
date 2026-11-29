@@ -1,0 +1,5 @@
+<resources>
+    <item name="fpro_home_swipe_registration" type="id" />
+    <string name="fpro_home_swipe_block_title">Block Create Story swipe on home</string>
+    <string name="fpro_home_swipe_block_desc">Blocks the home-page swipe only. Progress-bar gesture isolation remains enabled.</string>
+</resources>
