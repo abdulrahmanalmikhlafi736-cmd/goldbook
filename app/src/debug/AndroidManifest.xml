@@ -1,1 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name=".PlainWebActivity" android:exported="false" /></application></manifest>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Literal label: the per-locale app_name overrides would otherwise hide "Debug". -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:networkSecurityConfig="@xml/fpro_fixture_network" android:label="FPRO 🔥 Debug" tools:replace="android:label" />
+</manifest>

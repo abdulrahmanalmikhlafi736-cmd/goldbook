@@ -1,73 +1,36 @@
-# Gradle files
-.gradle/
-build/
-.kotlin/
-
-# Local configuration file (sdk path, etc)
+*.iml
+*.orig
+.gradle
+.kotlin
+.idea
+/local.properties
+/.idea
+.DS_Store
+/app/release
+/captures
+.externalNativeBuild
+.cxx
 local.properties
 
-# Log/OS Files
-*.log
-
-# Android Studio generated files and folders
-captures/
-.externalNativeBuild/
-.cxx/
-*.aab
+# Android build outputs
+/build/
+/app/build/
 *.apk
-output-metadata.json
+.vscode/settings.json
+PR_BODY.md
+astryxbook-release.b64
+astryxbook-release.jks
+jacoco-debug.log
 
-# IntelliJ
-*.iml
-.idea/
-misc.xml
-deploymentTargetDropDown.xml
-render.experimental.xml
-
-# Keystore files
+# Signing keys — EXCEPT the family's own debug.keystore which MUST travel
+# with the repo (it was nearly lost to a rollback once): every merged release
+# signs with it, and without it nobody can build an upgradable APK again.
 *.jks
 *.keystore
+!debug.keystore
 
-# Google Services (e.g. APIs or Firebase)
-google-services.json
-
-# Android Profiling
-*.hprof
-
-# Development-only JavaScript test dependencies
+# Local development and audit dependencies
+.cache/
 node_modules/
-downloads/FPRO-build45-source.zip
-downloads/FPRO-build45-source.zip.sha256
-downloads/FPRO-build46-source.zip
-downloads/FPRO-build46-source.zip.sha256
-downloads/FPRO-build47-source.zip
-downloads/FPRO-build47-source.zip.sha256
-downloads/FPRO-build48-source.zip
-downloads/FPRO-build48-source.zip.sha256
-downloads/FPRO-build49-source.zip
-downloads/FPRO-build49-source.zip.sha256
-downloads/FPRO-build50-source.zip
-downloads/FPRO-build50-source.zip.sha256
-downloads/FPRO-build51-source.zip
-downloads/FPRO-build51-source.zip.sha256
-downloads/FPRO-build52-source.zip
-downloads/FPRO-build52-source.zip.sha256
-downloads/FPRO-build53-source.zip
-downloads/FPRO-build53-source.zip.sha256
-downloads/FPRO-build54-source.zip
-downloads/FPRO-build54-source.zip.sha256
-
-downloads/FPRO-build55-source.zip
-downloads/FPRO-build55-source.zip.sha256
-
-downloads/FPRO-build56-source.zip
-downloads/FPRO-build56-source.zip.sha256
-
-downloads/FPRO-build57-source.zip
-downloads/FPRO-build57-source.zip.sha256
-
-downloads/FPRO-build58-source.zip
-downloads/FPRO-build58-source.zip.sha256
-
-downloads/FPRO-build59-source.zip
-downloads/FPRO-build59-source.zip.sha256
+__pycache__/
+*.pyc

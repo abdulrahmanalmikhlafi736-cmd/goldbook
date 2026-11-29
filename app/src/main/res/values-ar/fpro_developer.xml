@@ -1,0 +1,5 @@
+<resources>
+    <string name="fpro_developer_credit">تم التطوير بواسطة عبدالرحمن المخلافي 🧑🏻‍💻</string>
+    <string name="fpro_developer_contact">لمراسلة المطور اضغط هنا 🙋🏻</string>
+    <string name="fpro_developer_contact_unavailable">تعذر فتح واتساب أو المتصفح. رقم المطور: +967781764759</string>
+</resources>

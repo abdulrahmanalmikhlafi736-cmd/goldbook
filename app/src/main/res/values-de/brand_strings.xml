@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FPRO 🔥</string>
+    <string name="network_error_description">Um FPRO 🔥 zu nutzen, mobile Daten aktivieren oder WLAN verbinden.</string>
+    <string name="materialbook_settings">FPRO 🔥-Einstellungen</string>
+</resources>
