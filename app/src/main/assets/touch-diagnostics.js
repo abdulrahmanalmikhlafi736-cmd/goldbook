@@ -5,7 +5,7 @@ const api=window.__fproTouchDiagnostic={};
 const events=['pointerdown','pointerup','pointercancel','touchstart','touchend','touchcancel','click'];
 for(const type of events){
  window.addEventListener(type,e=>{counts[type]=(counts[type]||0)+1;
-  if(type==='pointerdown')pending.add(e.pointerId);
+  if(type==='pointerdown'){if(pending.size>=32)pending.clear();pending.add(e.pointerId);}
   if(type==='pointerup'||type==='pointercancel')pending.delete(e.pointerId);
   if(type==='pointerdown'||type==='touchstart'){
    const point=e.touches?.[0]||e;const el=document.elementFromPoint(point.clientX,point.clientY);
