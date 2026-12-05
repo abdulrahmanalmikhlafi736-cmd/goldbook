@@ -160,6 +160,7 @@
     const zoneOf = (x) => x < innerWidth / 3 ? -1 : x > innerWidth * 2 / 3 ? 1 : 0;
 
     let st = null, lastTap = null, swallowUntil = 0, replaying = false;
+    if(window.__fproTouchDiagnostic)window.__fproTouchDiagnostic.gesture=()=>({active:!!st,held:!!st?.held,swallow:Date.now()<swallowUntil,replaying});
 
     // One owner, one cleanup. A new touch must never overwrite an accelerated owner.
     const releaseHold = () => {

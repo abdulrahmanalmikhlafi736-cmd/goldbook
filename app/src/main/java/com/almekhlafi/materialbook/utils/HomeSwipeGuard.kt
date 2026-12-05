@@ -18,9 +18,11 @@ object HomeSwipeGuard {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         val script = webView.context.assets.open("home-swipe-guard.js")
             .bufferedReader().use { it.readText() }
+        val diagnostic = if (com.almekhlafi.materialbook.BuildConfig.TOUCH_DIAGNOSTICS)
+            webView.context.assets.open("touch-diagnostics.js").bufferedReader().use { it.readText() } else ""
         val registration = WebViewCompat.addDocumentStartJavaScript(
             webView,
-            "window.__fproHomeSwipeAtStart=true;\n" + stateScript(enabled) + script,
+            "window.__fproHomeSwipeAtStart=true;\n" + diagnostic + "\n" + stateScript(enabled) + script,
             setOf("https://facebook.com", "https://*.facebook.com")
         )
         webView.setTag(R.id.fpro_home_swipe_registration, registration)
