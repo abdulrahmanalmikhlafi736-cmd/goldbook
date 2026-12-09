@@ -22,7 +22,11 @@ fun bundleScripts(scripts: List<Script>, readBundled: (Int) -> String): String =
     append("if(!window._mbBundleInjected){window._mbBundleInjected=true;")
     scripts.filter { it.isEnabled }.forEach {
         append('\n')
+        if (com.almekhlafi.materialbook.BuildConfig.TOUCH_DIAGNOSTICS)
+            append("window.__fproTouchDiagnostic?.mark('before:${it.scriptTitle}');\n")
         append(readBundled(it.resourceId))
+        if (com.almekhlafi.materialbook.BuildConfig.TOUCH_DIAGNOSTICS)
+            append("\nwindow.__fproTouchDiagnostic?.mark('after:${it.scriptTitle}');\n")
     }
     append('\n')
     append("}")

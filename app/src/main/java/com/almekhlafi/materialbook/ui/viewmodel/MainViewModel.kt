@@ -105,7 +105,9 @@ class MainViewModel(
             }
             val fproEngine = runCatching { FproAssets.engineBundle(resources, fproConfig) }
                 .getOrElse { "" }
-            _scripts.value = cfg +
+            val diagnosticConfig = if (com.almekhlafi.materialbook.BuildConfig.TOUCH_DIAGNOSTICS)
+                "window.__fproTouchDiagnostic && (window.__fproTouchDiagnostic.settings={controls:${settings.reelControls.value},gestures:${settings.reelGestures.value}});\n" else ""
+            _scripts.value = diagnosticConfig + cfg +
                 bundleScripts(scripts) { resId ->
                     resources.openRawResource(resId).bufferedReader().use { it.readText() }
                 } + fproEngine

@@ -1,0 +1,35 @@
+name: FPRO Beta touch diagnostics
+on:
+  push:
+    branches: [arena/b28609e4-goldbook]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fpro-beta-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - run: npm ci
+      - run: npm test
+      - name: Build the canonical root project
+        run: gradle :app:assembleBeta --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FPRO-2.18.48-beta2
+          path: app/build/outputs/apk/beta/app-beta.apk
+          if-no-files-found: error

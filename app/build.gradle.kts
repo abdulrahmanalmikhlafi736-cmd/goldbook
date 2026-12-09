@@ -51,6 +51,7 @@ extensions.configure<ApplicationExtension> {
             versionCode = 2180048
         }
 
+        buildConfigField("boolean", "TOUCH_DIAGNOSTICS", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -73,6 +74,13 @@ extensions.configure<ApplicationExtension> {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("almekhlafi")
+        }
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            versionNameSuffix = "-beta2"
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "TOUCH_DIAGNOSTICS", "true")
         }
         debug {
             enableUnitTestCoverage = true
