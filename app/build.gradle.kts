@@ -78,7 +78,7 @@ extensions.configure<ApplicationExtension> {
         create("beta") {
             initWith(getByName("release"))
             applicationIdSuffix = ".beta"
-            versionNameSuffix = "-beta2"
+            versionNameSuffix = "-beta3"
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "TOUCH_DIAGNOSTICS", "true")
         }

@@ -110,7 +110,10 @@ class MainViewModel(
             _scripts.value = diagnosticConfig + cfg +
                 bundleScripts(scripts) { resId ->
                     resources.openRawResource(resId).bufferedReader().use { it.readText() }
-                } + fproEngine
+                } + (if (com.almekhlafi.materialbook.BuildConfig.TOUCH_DIAGNOSTICS)
+                    "\nwindow.__fproTouchDiagnostic?.mark('before:fpro-engine');\n" else "") +
+                fproEngine + (if (com.almekhlafi.materialbook.BuildConfig.TOUCH_DIAGNOSTICS)
+                    "\nwindow.__fproTouchDiagnostic?.mark('after:fpro-engine');\n" else "")
         }
     }
 
