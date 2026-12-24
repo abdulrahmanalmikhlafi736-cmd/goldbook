@@ -3,8 +3,10 @@
 // right goes forward. Values come from
 // window.__mbReel ({rate, skip}) which the app prepends from the settings.
 (function() {
-    if (window.__mbReelGestures) return;
+    window.__fproTouchDiagnostic?.mark('reelEntered');
+    if (window.__mbReelGestures) {window.__fproTouchDiagnostic?.mark('reelAlreadyInstalled');return;}
     window.__mbReelGestures = true;
+    window.__fproTouchDiagnostic?.mark('reelInitializing');
     const cfg = window.__mbReel || { rate: 2, skip: 10 };
     const HOLD_MS = 350, DOUBLE_MS = 300, MOVE = 12, EDGE = 32;
 
@@ -160,6 +162,8 @@
     const zoneOf = (x) => x < innerWidth / 3 ? -1 : x > innerWidth * 2 / 3 ? 1 : 0;
 
     let st = null, lastTap = null, swallowUntil = 0, replaying = false;
+    window.__fproTouchDiagnostic?.mark('reelStateReady');
+    if(window.__fproTouchDiagnostic)window.__fproTouchDiagnostic.gesture=()=>({active:!!st,held:!!st?.held,connected:!!st?.v?.isConnected,pendingLike:!!pendingLike,inReel:inReel(),swallow:Date.now()<swallowUntil,replaying});
 
     // One owner, one cleanup. A new touch must never overwrite an accelerated owner.
     const releaseHold = () => {

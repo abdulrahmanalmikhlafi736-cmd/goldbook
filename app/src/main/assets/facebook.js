@@ -56,6 +56,7 @@ function updateTextSelection(){
  const workStats={scans:0,deferred:0,lastScanMs:0,maxScanMs:0,queuedColorRoots:0};
  let lastScanFinished=-Infinity,activePointers=new Set(),touchHeld=false,quietUntil=0;
  const deferredColors=new Set();
+ if(window.__fproTouchDiagnostic)window.__fproTouchDiagnostic.engine=()=>({pointers:activePointers.size,touchHeld,quiet:performance.now()<quietUntil});
  function interactionBusy(){
   if(activePointers.size||touchHeld||performance.now()<quietUntil)return true;
   const selection=window.getSelection&&window.getSelection();
